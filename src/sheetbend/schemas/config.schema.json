@@ -366,7 +366,7 @@
         "system_one": {
           "type": "boolean",
           "default": false,
-          "description": "Native typed decisions through POST <base_url>/systemone. Independent of reasoning off."
+          "description": "Native typed decisions through POST <base_url>/systemone. Independent of reasoning off and of the System One primitive test suite, which can also use JSON-schema chat."
         }
       },
       "description": "Declarations for this model as served by this source. Probes do not change them."

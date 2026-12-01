@@ -17,16 +17,20 @@ class CheckResult:
     observed_at: float
     declared: bool | None
     model_ids: tuple[str, ...] = ()
+    implementation: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["schema_version"] = 2
         data["model_ids"] = list(self.model_ids)
+        if self.implementation is None:
+            del data["implementation"]
         return data
 
     def __str__(self) -> str:
         state = "PASS" if self.ok else "FAIL"
-        return f"{state} {self.source} / {self.model} / {self.test} ({self.elapsed_seconds:.3f}s): {self.message}"
+        via = f" [{self.implementation}]" if self.implementation else ""
+        return f"{state} {self.source} / {self.model} / {self.test}{via} ({self.elapsed_seconds:.3f}s): {self.message}"
 
 
 @dataclass(frozen=True, slots=True)

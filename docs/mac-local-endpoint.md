@@ -206,8 +206,8 @@ reasoning budget. The server/model must honor the configured control. Existing
 user config files are not changed automatically; add the `.reasoning` table above
 to opt in. See [reasoning controls](reasoning.md) for defaults and portability.
 
-The first check is catalog-only. `--all` performs five generation probes plus the
-catalog. Local checks consume compute, not hosted API credits, and may include
+The first check is catalog-only. `--all` also performs the chat smoke tests and
+applicable System One primitive checks. Local checks consume compute, not hosted API credits, and may include
 initial load latency. They are not scientific accuracy evaluations.
 
 Run `sheetbend top` in another terminal. Then in a notebook:

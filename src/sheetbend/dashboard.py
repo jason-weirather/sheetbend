@@ -12,6 +12,8 @@ from rich.text import Text
 
 from .errors import CredentialError
 from .registry import Registry
+from .check_result import CheckReport, CheckResult
+from .system_one import PRIMITIVES
 
 _SCOPES = ('local', 'institutional', 'external')
 
@@ -93,19 +95,40 @@ class Dashboard:
             checked_credentials.add(reference)
         return True
 
-    def test(self, source_name: str, *, model: str | None = None, test: str = 'text') -> Any:
+    def test(self, source_name: str, *, model: str | None = None, test: str = 'text',
+             reasoning: str | None = None, implementation: str | None = None) -> CheckResult:
         """Explicitly test one configured model once. Never called by watch refreshes."""
-        if test not in {'text', 'system_one'}:
-            raise ValueError('Dashboard inference tests are text or system_one.')
+        if test not in {'text', 'system_one', *PRIMITIVES}:
+            raise ValueError('Dashboard inference tests are text, system_one, or a System One primitive.')
         scopes = _SCOPES if self.allow_external else ('local', 'institutional')
         source = self.registry.source(source_name, allowed_scopes=scopes)
         selected = source._selected_model(model)
-        result = source.check(test=test, model=selected)
-        self._tests[(source_name, selected)] = {
-            'inference_status': 'passed' if result.ok else 'failed',
-            'inference_test': test, 'inference_observed_at': result.observed_at,
-        }
+        result = source.check(test=test, model=selected, reasoning=reasoning,
+                              implementation=implementation)
+        self._remember(source_name, selected, test, (result,))
         return result
+
+    def test_system_one(self, source_name: str, *, model: str | None = None,
+                        reasoning: str | None = None,
+                        implementation: str | None = None) -> CheckReport:
+        """Run and retain all six primitive checks once, independently of refreshes."""
+        scopes = _SCOPES if self.allow_external else ('local', 'institutional')
+        source = self.registry.source(source_name, allowed_scopes=scopes)
+        selected = source._selected_model(model)
+        report = source.check_system_one(model=selected, reasoning=reasoning,
+                                         implementation=implementation)
+        self._remember(source_name, selected, 'system_one', report.results)
+        return report
+
+    def _remember(self, source_name: str, model: str, test: str,
+                  results: tuple[CheckResult, ...]) -> None:
+        """Retain the latest explicit run, including each primitive's observation."""
+        self._tests[(source_name, model)] = {
+            'inference_status': 'passed' if all(result.ok for result in results) else 'failed',
+            'inference_test': test,
+            'inference_observed_at': max(result.observed_at for result in results),
+            'inference_results': [result.to_dict() for result in results],
+        }
 
     def snapshot(self) -> dict[str, Any]:
         rows = []
@@ -118,7 +141,8 @@ class Dashboard:
                              'model': model, 'model_status': status,
                              'capabilities': [k for k, v in definition['capabilities'].items() if v],
                              **self._tests.get((name, model), {'inference_status': 'not_tested',
-                                 'inference_test': None, 'inference_observed_at': None})})
+                                 'inference_test': None, 'inference_observed_at': None,
+                                 'inference_results': []})})
         settings = self.registry.to_dict().get('gateway', {})
         routes = [
             {'route': name, 'source': definition['source'], 'model': definition['model'],
@@ -165,9 +189,23 @@ def render_dashboard(snapshot: dict[str, Any], *, plain: bool = False) -> Group:
     for row in snapshot['routes']:
         routes.add_row(*(Text(_safe(v, plain)) for v in
                          [row['route'], f"{row['source']} / {row['model']}", ', '.join(row['clients']) or '(none)']))
+    checks = Table(title='Latest explicit inference checks', box=box.ASCII if plain else box.SIMPLE)
+    for name in ('SOURCE / MODEL', 'TEST', 'VIA', 'RESULT', 'SECONDS', 'DETAIL'):
+        checks.add_column(name, overflow='fold')
+    for row in snapshot['models']:
+        for result in row.get('inference_results', []):
+            checks.add_row(*(Text(_safe(value, plain)) for value in (
+                f"{row['source']} / {row['model']}", result['test'],
+                result.get('implementation', '-'), 'PASS' if result['ok'] else 'FAIL',
+                f"{result['elapsed_seconds']:.3f}", result['message'],
+            )))
     note = Text('Listed != loaded or inference-tested. --probe reads credentials and catalogs only.\n'
-                '--test text|system_one --source SOURCE --model ID tests one model once, never on refresh.')
-    return Group(table, credentials, routes, note)
+                '--suite system_one --source SOURCE checks six primitives once, never on refresh.\n'
+                '--test selects an individual primitive, text, or the native system_one interface check.')
+    parts = [table, credentials, routes]
+    if checks.row_count:
+        parts.append(checks)
+    return Group(*parts, note)
 
 
 def plain_console_requested(console: Console, plain: bool) -> bool:

@@ -194,7 +194,7 @@ def test_check_all_propagates_to_generations_only(config, monkeypatch):
     source = _source(config, {"control": "chat_template_kwargs"})
     seen = []
 
-    def check(*, test, model, reasoning):
+    def check(*, test, model, reasoning, implementation=None):
         seen.append((test, reasoning))
         return CheckResult("local", model, test, True, 0, "synthetic", 1, None)
 
@@ -202,7 +202,9 @@ def test_check_all_propagates_to_generations_only(config, monkeypatch):
     report = source.check_all(reasoning="off")
     assert report.ok
     assert seen == [("models", None), ("text", "off"), ("schema", "off"),
-                    ("stream", "off"), ("tools", "off"), ("vision", "off")]
+                    ("stream", "off"), ("tools", "off"), ("vision", "off"),
+                    ("predicate", "off"), ("choice", "off"), ("score", "off"),
+                    ("rank", "off"), ("extract", "off"), ("compose", "off")]
 
 
 def test_cli_forwards_reasoning_to_library(tmp_path, monkeypatch):
@@ -220,7 +222,7 @@ control = "fixed-off"
 ''')
     seen = []
 
-    def check(self, *, test, model, reasoning):
+    def check(self, *, test, model, reasoning, implementation=None):
         seen.append((test, model, reasoning))
         return CheckResult(self.name, "test", test, True, 0, "synthetic", 1, None)
 

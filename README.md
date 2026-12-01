@@ -21,7 +21,14 @@ applications using your sources on this host. Version 0.4 added explicit reasoni
 controls. Version 0.5 makes `allowed_scopes` an ordered source preference: caller
 boundaries can select the best permitted scope without hard-coding a source name.
 
-**Version 0.6 adds gateway delivery, not secret export.** `sheetbend run` launches
+**Version 0.7 adds first-class System One primitive checks:** `predicate`, `choice`,
+`score`, `rank`, `extract`, and `compose`. Run them as a suite or individually,
+through structured JSON chat or the supported native decision operations. Results
+identify the implementation and check simple synthetic correctness. See the
+[System One guide](docs/system-one.md) for the boundary between these tests and
+the existing native `system_one` capability.
+
+**Gateway delivery keeps provider credentials in Sheetbend.** `sheetbend run` launches
 an application with an ephemeral gateway URL/token; `sheetbend serve` exposes
 explicitly granted model routes. Upstream keys stay in the gateway. Credentials
 can come from environment variables, owner-only text/TOML files, or macOS Keychain.
@@ -32,7 +39,8 @@ model capability and native HTTP/Python interface.
 Start with the [Mac Studio quickstart](docs/studio-quickstart.md), then see
 [credential references](docs/credentials.md), [gateway adapters and HTTP endpoints](docs/gateway.md),
 [multi-computer configuration](docs/networking.md), and [System One](docs/system-one.md).
-The [0.6 migration notes](docs/migration-0.6.md) summarize compatibility and limits.
+The [0.7 migration notes](docs/migration-0.7.md) describe diagnostic changes; the
+[0.6 migration notes](docs/migration-0.6.md) cover gateway compatibility and limits.
 
 ## Install
 
@@ -339,8 +347,9 @@ remain usable, but explicit reasoning requirements fail until declared.
 `to_dict()` defined by the packaged `reasoning-plan` schema. It records the choice,
 its origin, and the exact parameter/value to send. This is a declared request plan,
 **not evidence that the server honored it**. Save it alongside a benchmark result.
-The existing check/report/activity JSON contracts are unchanged; `top` does not
-add a reasoning column or claim to measure hidden reasoning tokens.
+Diagnostic results identify their primitive implementation but do not record a
+reasoning plan; `top` does not add a reasoning column or claim to measure hidden
+reasoning tokens.
 
 Reasoning is a structured model property, not a `capabilities.reasoning` boolean.
 Use `connect(reasoning="on")` to require an enabled mode; ordinary capabilities
@@ -364,12 +373,16 @@ sheetbend check laptop --test schema
 sheetbend check laptop --test stream
 sheetbend check laptop --test tools
 sheetbend check laptop --test vision
-sheetbend check laptop --all --json            # Chat probes plus declared System One
+sheetbend check laptop --all --json            # Transport checks plus applicable primitives
 sheetbend check laptop --test credentials       # Credential read only; no endpoint request
-sheetbend check laptop --model EXACT_ID --test system_one
+sheetbend check laptop --model EXACT_ID --test system_one  # Native interface smoke test
+sheetbend check laptop --suite system_one       # All six primitive correctness checks
+sheetbend check laptop --test extract           # One primitive
+sheetbend check laptop --suite system_one --implementation json_schema --reasoning off --json
 sheetbend dashboard                            # Offline inventory
 sheetbend dashboard --probe --watch             # Cheap checks, at most once/minute
 sheetbend dashboard --test text --source laptop # One explicit inference test
+sheetbend dashboard --suite system_one --source laptop  # One suite, separate primitive results
 sheetbend dashboard --plain                     # ASCII fallback
 sheetbend check external --test text --allow-external
 sheetbend schema --name config
@@ -381,29 +394,44 @@ sheetbend version
 Global `--config-path` precedes the subcommand. Offline `sources` and `inspect`
 show all configured scopes. Endpoint checks exclude external sources unless
 `--allow-external` is supplied. `version`, `schema`, and `top` do not need valid
-configuration. A failing check/report exits 1. `--all` and `--test` are exclusive.
-`--reasoning` applies to generation probes (including the five in `--all`), not the
-catalog. Without it, each model's configured default is used. A successful probe
-only establishes that the requested generation worked; it cannot prove a server
-actually disabled hidden reasoning. Check JSON remains unchanged; save the resolved
-reasoning plan separately when the setting is part of an experiment.
+configuration. A failing check/report exits 1. `--all`, `--test`, and `--suite` are
+exclusive. `--reasoning` applies to chat generation probes, including JSON-schema
+primitive checks; native members of a suite receive no chat reasoning parameter.
+Without it, each chat model's configured default is used. Passing a probe cannot
+prove that a server disabled hidden reasoning. Save the resolved reasoning plan
+separately when the setting is part of an experiment.
 
 Checks send fixed synthetic data, never user files or notebook variables. Text,
 schema, streaming, tools, and vision checks generate responses and may incur
 charges. The tools probe verifies one proposed call and its arguments without
 executing code. The vision probe sends a generated green PNG and requires the
-color to be identified. These are narrow mechanical observations, not benchmarks
+color to be identified. The six System One primitive checks also require correct
+answers to simple synthetic tasks. These are bounded observations, not benchmarks
 or certifications. Output includes a timestamp and the prior capability declaration
-(`null` when not applicable or the model was unconfigured).
+(`null` when not applicable or the model was unconfigured). Primitive results also
+identify `implementation`: `native` or `json_schema`. Their declaration refers to
+the selected transport capability, not a new Boolean flag for each primitive.
 
-`source.list_models()`, `source.check(test="schema")`, and `source.check_all()` are
-public library stages. Ordinary operations raise at the first failure; the
-explicit diagnostic report intentionally collects its results. Chat-capable models
-run the original six checks; declared System One adds the native decision check.
-Decision-only models run catalog and System One checks. Explicit tests can probe
-undeclared support without changing configuration. No automatic
-startup probing, config rewriting, or client retries. Probes request short answers
-but do not impose a provider-independent token ceiling or cost guarantee.
+`source.list_models()`, `source.check(test="extract")`, `source.check_system_one()`,
+and `source.check_all()` are public library stages. Ordinary operations raise at
+the first failure; an explicit diagnostic report collects each result. The System
+One suite always reports all six primitives. A native-only model fails the three
+that require chat; it does not silently omit them.
+
+`--all` runs catalog and chat interface checks plus six primitives for chat-capable
+models. A declared native interface adds its existing smoke test; decision-only
+models run catalog, native smoke, and the three native-compatible primitives.
+Default primitive selection uses native decisions for `predicate`, `choice`, and
+`score` when declared, otherwise JSON-schema chat. `--implementation json_schema`
+or `--implementation native` explicitly chooses a route for a primitive or suite;
+there is no retry through another implementation. See [System One](docs/system-one.md).
+
+Explicit diagnostics can probe undeclared support without changing configuration.
+A model declared `chat=false` is never sent a generative primitive probe. There is
+no automatic startup probing, config rewriting, or client retry. Probes request
+short answers but do not impose a provider-independent token ceiling or cost
+guarantee. Dashboard tests and suites run once; watch refreshes retain their results
+without repeating inference.
 
 ## Shared limits and `sheetbend top`
 
@@ -487,8 +515,9 @@ ruff check .
 python -m pip wheel --no-deps --wheel-dir dist .
 ```
 
-CI runs Linux and macOS on Python 3.13 and 3.14 and requires the actual LLM/SDK
-integration module and gateway dependencies. Gateway tests use actual Uvicorn,
+Tests and builds are run locally; no GitHub Actions workflow is installed.
+The commands above require the actual LLM/SDK integration and gateway
+dependencies. Gateway tests use actual Uvicorn,
 HTTPX, subprocesses, and two-hop HTTP routing, with synthetic loopback upstreams.
 Keychain tests substitute the OS command; they are not live macOS access tests.
 Core tests use real SQLite, spawned processes, and loopback

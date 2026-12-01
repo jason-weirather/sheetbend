@@ -251,6 +251,7 @@ class Source:
 
     def check(
         self, *, test: str = "models", model: str | None = None, reasoning: str | None = None,
+        implementation: str | None = None,
     ) -> "CheckResult":
         """Run one explicit synthetic diagnostic; it never changes declarations.
 
@@ -258,34 +259,79 @@ class Source:
         Tools only validates a proposed harmless call; it does not execute code.
         reasoning applies only to generation, using the same declared model control
         as connect(). A passing check does not prove that hidden reasoning stopped.
+        Primitive checks accept implementation="native" or "json_schema"; None
+        selects native for its three supported primitives when declared, otherwise
+        JSON chat. Failures never trigger another implementation or model.
         """
         from .checks import check_source
+        from .system_one import PRIMITIVES
 
         validate_reasoning_choice(reasoning)
+        if implementation not in {None, "native", "json_schema"}:
+            raise ValueError("implementation must be native or json_schema.")
+        if implementation is not None and test not in PRIMITIVES:
+            raise ValueError("implementation applies only to System One primitive checks.")
         if test in {"models", "credentials", "system_one"} and reasoning is not None:
             raise ValueError("This check does not generate chat; do not set reasoning.")
         return check_source(
             self, test=test, model=self._selected_model(model, probe=True), reasoning=reasoning,
+            implementation=implementation,
         )
+
+    def check_system_one(
+        self, *, model: str | None = None, reasoning: str | None = None,
+        implementation: str | None = None,
+    ) -> "CheckReport":
+        """Check all six System One primitives, retaining every success and failure.
+
+        Each primitive sends at most one synthetic request. Unsupported primitives
+        fail without network access; the full suite never omits them. Reasoning
+        applies only to JSON chat members. Results record the selected transport,
+        not a certification, and never mutate capability declarations.
+        """
+        from .check_result import CheckReport
+        from .system_one import PRIMITIVES, select_implementation
+
+        validate_reasoning_choice(reasoning)
+        if implementation not in {None, "native", "json_schema"}:
+            raise ValueError("implementation must be native or json_schema.")
+        selected = self._selected_model(model, probe=True)
+        results = []
+        for test in PRIMITIVES:
+            via = select_implementation(self, model=selected, test=test,
+                                        implementation=implementation)
+            results.append(self.check(
+                test=test, model=selected, implementation=via,
+                reasoning=reasoning if via == "json_schema" else None,
+            ))
+        return CheckReport(tuple(results))
 
     def check_all(
         self, *, model: str | None = None, reasoning: str | None = None,
     ) -> "CheckReport":
-        """Explicitly run all six synthetic probes and collect a versioned report.
+        """Run interface and primitive probes applicable to the model's interfaces.
 
         Unlike ordinary operations this diagnostic intentionally collects failures.
         All capability probes run, including undeclared capabilities. No config edits.
-        reasoning applies to the five generation probes, never the catalog.
+        reasoning applies only to chat probes, never catalogs or native decisions.
         """
         from .check_result import CheckReport
+        from .system_one import PRIMITIVES, select_implementation
         validate_reasoning_choice(reasoning)
         selected = self._selected_model(model, probe=True)
-        return CheckReport(tuple(
-            self.check(test=test, model=selected, reasoning=None if test in {"models", "system_one"} else reasoning)
-            for test in self._check_tests(selected)
-        ))
+        results = []
+        for test in self._check_tests(selected):
+            native = test in {"models", "system_one"} or (
+                test in PRIMITIVES
+                and select_implementation(self, model=selected, test=test) == "native"
+            )
+            results.append(self.check(test=test, model=selected,
+                                      reasoning=None if native else reasoning))
+        return CheckReport(tuple(results))
 
     def _check_tests(self, model: str) -> tuple[str, ...]:
+        from .system_one import PRIMITIVES, NATIVE_PRIMITIVES
+
         definition = self._model_definition(model, probe=True)
         caps = definition["capabilities"]
         tests = ("models",)
@@ -293,6 +339,10 @@ class Source:
             tests += ("text", "schema", "stream", "tools", "vision")
         if caps["system_one"]:
             tests += ("system_one",)
+        if caps["chat"]:
+            tests += PRIMITIVES
+        elif caps["system_one"]:
+            tests += NATIVE_PRIMITIVES
         return tests
 
     def decide(

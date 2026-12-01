@@ -187,7 +187,7 @@ def test_real_combined_report(config, endpoint):
     report = source_at(config, endpoint).check_all()
     assert report.ok, str(report)
     Draft202012Validator(load_schema("check-report")).validate(report.to_dict())
-    assert len(endpoint["requests"]) == 6
+    assert len(endpoint["requests"]) == 12
 
 
 @pytest.mark.parametrize("control, choice, expected", [
@@ -269,5 +269,5 @@ def test_real_check_all_uses_requested_reasoning(config, endpoint):
     report = source_at(config, endpoint).check_all(reasoning="off")
     assert report.ok, str(report)
     generations = [r for r in endpoint["requests"] if r["body"] is not None]
-    assert len(generations) == 5
+    assert len(generations) == 11
     assert all(r["body"]["reasoning_effort"] == "none" for r in generations)

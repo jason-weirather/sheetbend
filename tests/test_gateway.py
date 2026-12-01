@@ -29,7 +29,7 @@ PROVIDER_KEY = 'SYNTHETIC_UPSTREAM_KEY_DO_NOT_EXPOSE'
 
 
 @pytest.fixture
-def upstream():
+def upstream(primitive_chat_reply, primitive_native_reply):
     state = {'requests': [], 'status': 200, 'delay': 0, 'stream_delay': 0,
              'done': True, 'invalid': False, 'entered': Event()}
 
@@ -69,12 +69,17 @@ def upstream():
                     answers[name] = answer
                 result = {'model': body['model'], 'answers': answers,
                           'usage': {'input_tokens': 8, 'output_tokens': 0}}
+                if set(body['questions']) in ({'ready', 'archived'}, {'listing', 'removal'},
+                                              {'complete', 'empty'}):
+                    result = primitive_native_reply(body)
                 if state['invalid']:
                     result['answers'] = {}
             else:
                 result = {'object': 'chat.completion', 'id': 'synthetic-id', 'created': 1,
                           'model': body['model'], 'choices': [{'index': 0,
-                              'message': {'role': 'assistant', 'content': 'OK', 'reasoning_content': 'trace'},
+                              'message': {'role': 'assistant',
+                                          'content': primitive_chat_reply(body) or 'OK',
+                                          'reasoning_content': 'trace'},
                               'finish_reason': 'stop'}],
                           'usage': {'prompt_tokens': 3, 'completion_tokens': 2, 'total_tokens': 5}}
                 if body.get('tools'):
@@ -391,7 +396,9 @@ def test_system_one_capability_is_independent_of_chat_and_reasoning(gateway_conf
         assert post(server, {'model': 'chat', 'state': 'READY', 'questions': {
             'ready': {'type': 'noul', 'instructions': 'Ready?'}}}, path='/systemone').status_code == 200
     assert registry.source().check(test='system_one').ok
-    assert [r.test for r in registry.source().check_all().results] == ['models', 'system_one']
+    assert [r.test for r in registry.source().check_all().results] == [
+        'models', 'system_one', 'predicate', 'choice', 'score',
+    ]
 
 
 def test_invalid_system_one_answer_fails_closed(gateway_config, upstream):
@@ -614,6 +621,64 @@ def test_dashboard_one_shot_system_one_is_not_repeated_by_probe(gateway_config, 
     first = next(row for row in snapshot['models'] if row['model'] == 'test-model')
     assert first['inference_status'] == 'passed' and first['inference_test'] == 'system_one'
     assert sum(row['path'].endswith('/systemone') for row in upstream['requests']) == 1
+
+
+def test_system_one_suite_through_authenticated_gateway(gateway_config, upstream):
+    pytest.importorskip('llm', reason='Optional LLM extra is not installed')
+    declaration = {'control': 'chat_template_kwargs'}
+    gateway_config['sources']['local']['models']['test-model']['reasoning'] = declaration
+    with GatewayServer(Gateway.configured(Registry.from_dict(gateway_config)), port=0) as server:
+        client = deepcopy(gateway_config)
+        client.pop('gateway')
+        client['sources']['local'].update(
+            base_url=server.base_url, default_model='chat',
+            auth={'type': 'bearer', 'credential': 'alice'},
+            models={'chat': {'capabilities': {'system_one': True, 'json_schema': True},
+                             'reasoning': declaration}},
+        )
+        report = Registry.from_dict(client).source().check_system_one(reasoning='off')
+    assert report.ok, str(report)
+    assert [row.implementation for row in report.results] == ['native'] * 3 + ['json_schema'] * 3
+    assert len(upstream['requests']) == 6
+    assert [row['path'] for row in upstream['requests']] == [
+        '/v1/systemone', '/v1/systemone', '/v1/systemone',
+        '/v1/chat/completions', '/v1/chat/completions', '/v1/chat/completions',
+    ]
+    for incoming in upstream['requests']:
+        assert incoming['body']['model'] == 'test-model'
+        assert incoming['headers']['Authorization'] == 'Bearer ' + PROVIDER_KEY
+        assert CLIENT_A not in json.dumps(incoming)
+    for incoming in upstream['requests'][3:]:
+        assert incoming['body']['response_format']['type'] == 'json_schema'
+        assert incoming['body']['chat_template_kwargs'] == {'enable_thinking': False}
+    assert not active()
+
+
+@pytest.mark.parametrize('primitive,implementation,capability', [
+    ('predicate', 'native', 'system_one'),
+    ('rank', 'json_schema', 'json_schema'),
+])
+def test_primitive_probe_cannot_bypass_gateway_capability_contract(
+    gateway_config, upstream, primitive, implementation, capability,
+):
+    if implementation == 'json_schema':
+        pytest.importorskip('llm', reason='Optional LLM extra is not installed')
+    gateway_config['sources']['local']['models']['test-model']['capabilities'][capability] = False
+    with GatewayServer(Gateway.configured(Registry.from_dict(gateway_config)), port=0) as server:
+        client = deepcopy(gateway_config)
+        client.pop('gateway')
+        client['sources']['local'].update(
+            base_url=server.base_url, default_model='chat', models={'chat': {}},
+            auth={'type': 'bearer', 'credential': 'alice'},
+        )
+        result = Registry.from_dict(client).source().check(
+            test=primitive, implementation=implementation,
+        )
+    assert not result.ok
+    assert result.implementation == implementation
+    assert '400' in result.message
+    assert upstream['requests'] == []
+    assert not active()
 
 
 def test_server_socket_is_loopback_only(gateway_config):

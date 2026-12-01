@@ -73,7 +73,13 @@
             "enum": [
               null,
               "text",
-              "system_one"
+              "system_one",
+              "predicate",
+              "choice",
+              "score",
+              "rank",
+              "extract",
+              "compose"
             ]
           },
           "inference_observed_at": {
@@ -81,6 +87,13 @@
               "number",
               "null"
             ]
+          },
+          "inference_results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/check"
+            },
+            "description": "Individual results from the latest explicit model test or System One suite; cached across catalog probes and display refreshes."
           }
         },
         "required": [
@@ -179,5 +192,87 @@
   "additionalProperties": false,
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:sheetbend:dashboard:1",
-  "title": "Sheetbend inventory and dated access observations"
+  "title": "Sheetbend inventory and dated access observations",
+  "$defs": {
+    "check": {
+      "title": "Sheetbend diagnostic result, version 2",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "source",
+        "model",
+        "test",
+        "ok",
+        "elapsed_seconds",
+        "message",
+        "model_ids",
+        "observed_at",
+        "declared"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 2
+        },
+        "source": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "test": {
+          "enum": [
+            "models",
+            "text",
+            "schema",
+            "stream",
+            "tools",
+            "vision",
+            "credentials",
+            "system_one",
+            "predicate",
+            "choice",
+            "score",
+            "rank",
+            "extract",
+            "compose"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "elapsed_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "model_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "declared": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Configured support for the tested interface; null when unknown. For primitive checks this refers to native system_one or json_schema, not certified primitive accuracy."
+        },
+        "observed_at": {
+          "type": "number"
+        },
+        "implementation": {
+          "enum": [
+            "native",
+            "json_schema"
+          ],
+          "description": "Selected implementation of a System One primitive check. A failed check never falls back to another transport."
+        }
+      }
+    }
+  }
 }

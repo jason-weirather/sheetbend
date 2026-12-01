@@ -323,7 +323,6 @@ def test_concurrent_short_requests_leave_consistent_counts(config, tmp_path):
 
 
 def test_macos_runtime_directory_uses_darwin_user_temp(monkeypatch, tmp_path):
-    import subprocess
     from types import SimpleNamespace
 
     import sheetbend.runtime.storage as storage

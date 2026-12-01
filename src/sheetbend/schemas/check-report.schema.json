@@ -62,7 +62,13 @@
             "tools",
             "vision",
             "credentials",
-            "system_one"
+            "system_one",
+            "predicate",
+            "choice",
+            "score",
+            "rank",
+            "extract",
+            "compose"
           ]
         },
         "ok": {
@@ -85,10 +91,18 @@
           "type": [
             "boolean",
             "null"
-          ]
+          ],
+          "description": "Configured support for the tested interface; null when unknown. For primitive checks this refers to native system_one or json_schema, not certified primitive accuracy."
         },
         "observed_at": {
           "type": "number"
+        },
+        "implementation": {
+          "enum": [
+            "native",
+            "json_schema"
+          ],
+          "description": "Selected implementation of a System One primitive check. A failed check never falls back to another transport."
         }
       }
     }

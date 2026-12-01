@@ -15,6 +15,7 @@ from .errors import SheetbendError
 from .registry import Registry
 from .runtime.runtime import Runtime
 from .checks import TESTS
+from .system_one import PRIMITIVES
 from .reasoning import reasoning_choices
 
 
@@ -94,7 +95,11 @@ def inspect_command(config_path: Path | None, source_name: str | None, as_json: 
 @main.command("check")
 @click.argument("source_name", required=False)
 @click.option("--test", type=click.Choice(TESTS), default="models")
-@click.option("--all", "all_tests", is_flag=True, help="Run chat probes and/or declared System One probes.")
+@click.option("--suite", type=click.Choice(["system_one"]), default=None,
+              help="Check all six System One primitives, reporting each separately.")
+@click.option("--all", "all_tests", is_flag=True, help="Run interface and primitive probes for the configured interfaces.")
+@click.option("--implementation", type=click.Choice(["native", "json_schema"]), default=None,
+              help="Transport for primitive checks/suite; defaults to declared native support or JSON chat.")
 @click.option("--model", help="Explicit diagnostic model ID; may be unconfigured.")
 @click.option(
     "--reasoning", type=click.Choice(reasoning_choices()), default=None,
@@ -106,18 +111,26 @@ def inspect_command(config_path: Path | None, source_name: str | None, as_json: 
 @click.pass_context
 @_errors
 def check_command(
-    ctx: click.Context, source_name: str | None, test: str, all_tests: bool,
+    ctx: click.Context, source_name: str | None, test: str, suite: str | None, all_tests: bool,
+    implementation: str | None,
     model: str | None, reasoning: str | None, allow_external: bool, as_json: bool,
 ) -> None:
     """Verify one source. Generation probes send synthetic inputs and may cost money."""
-    if all_tests and ctx.get_parameter_source("test") != click.core.ParameterSource.DEFAULT:
-        raise click.UsageError("Use --all or --test, not both.")
-    if not all_tests and test in {"models", "credentials", "system_one"} and reasoning is not None:
-        raise click.UsageError("--reasoning needs a chat generation --test or --all; the catalog does not generate.")
+    explicit_test = ctx.get_parameter_source("test") != click.core.ParameterSource.DEFAULT
+    if sum((all_tests, suite is not None, explicit_test)) > 1:
+        raise click.UsageError("Use only one of --all, --suite, or --test.")
+    if implementation is not None and (all_tests or (suite is None and test not in PRIMITIVES)):
+        raise click.UsageError("--implementation needs a System One primitive --test or --suite system_one.")
+    if not all_tests and suite is None and test in {"models", "credentials", "system_one"} and reasoning is not None:
+        raise click.UsageError("--reasoning needs a chat generation --test, --suite, or --all; the catalog does not generate.")
     scopes = ("local", "institutional", "external") if allow_external else ("local", "institutional")
     source = Registry.from_file(ctx.obj).source(source_name, allowed_scopes=scopes)
-    result = (source.check_all(model=model, reasoning=reasoning) if all_tests
-              else source.check(test=test, model=model, reasoning=reasoning))
+    if all_tests:
+        result = source.check_all(model=model, reasoning=reasoning)
+    elif suite is not None:
+        result = source.check_system_one(model=model, reasoning=reasoning, implementation=implementation)
+    else:
+        result = source.check(test=test, model=model, reasoning=reasoning, implementation=implementation)
     if as_json:
         _json(result.to_dict())
     else:
@@ -226,8 +239,14 @@ def run_command(config_path: Path | None, source_name: str | None, model: str | 
 @main.command('dashboard')
 @click.option('--probe', is_flag=True, help='Read referenced credentials and GET catalogs once; no inference.')
 @click.option('--watch', is_flag=True, help='Keep the inventory on screen; checks are cached, not per-frame.')
-@click.option('--test', 'inference_test', type=click.Choice(['text', 'system_one']), default=None,
+@click.option('--test', 'inference_test', type=click.Choice(['text', 'system_one', *PRIMITIVES]), default=None,
               help='Explicitly test one configured model ONCE; may incur charges.')
+@click.option('--suite', type=click.Choice(['system_one']), default=None,
+              help='Check the six System One primitives ONCE; never repeat on refresh.')
+@click.option('--implementation', type=click.Choice(['native', 'json_schema']), default=None,
+              help='Transport for primitive checks/suite; no retry or fallback.')
+@click.option('--reasoning', type=click.Choice(reasoning_choices()), default=None,
+              help='Reasoning choice for chat tests; suite applies it only to chat members.')
 @click.option('--source', 'source_name', default=None, help='Source for the one-shot inference test.')
 @click.option('--model', default=None, help='Model for the one-shot test; default is the source default.')
 @click.option('--interval-seconds', type=click.FloatRange(min=60), default=60,
@@ -239,7 +258,8 @@ def run_command(config_path: Path | None, source_name: str | None, model: str | 
 @_errors
 def dashboard_command(config_path: Path | None, probe: bool, watch: bool, interval_seconds: float,
                       plain: bool, as_json: bool, allow_external: bool,
-                      inference_test: str | None, source_name: str | None, model: str | None) -> None:
+                      inference_test: str | None, suite: str | None, implementation: str | None,
+                      reasoning: str | None, source_name: str | None, model: str | None) -> None:
     """View configured models, credential access, and gateway routes. Offline by default."""
     from rich.console import Console
     from rich.live import Live
@@ -248,31 +268,48 @@ def dashboard_command(config_path: Path | None, probe: bool, watch: bool, interv
         raise click.BadParameter('must be finite', param_hint='--interval-seconds')
     if watch and as_json:
         raise click.UsageError('--watch and --json are exclusive.')
-    if inference_test is not None and source_name is None:
-        raise click.UsageError('--test requires an explicit --source.')
-    if inference_test is None and (source_name is not None or model is not None):
-        raise click.UsageError('--source/--model require a one-shot --test.')
+    if inference_test is not None and suite is not None:
+        raise click.UsageError('Use --test or --suite, not both.')
+    has_test = inference_test is not None or suite is not None
+    if has_test and source_name is None:
+        raise click.UsageError('--test/--suite requires an explicit --source.')
+    if not has_test and (source_name is not None or model is not None or reasoning is not None
+                         or implementation is not None):
+        raise click.UsageError('--source/--model/--reasoning/--implementation require a one-shot --test or --suite.')
+    if implementation is not None and suite is None and inference_test not in PRIMITIVES:
+        raise click.UsageError('--implementation needs a System One primitive --test or --suite system_one.')
+    if inference_test == 'system_one' and reasoning is not None:
+        raise click.UsageError('--reasoning does not apply to the native System One interface check.')
     console = Console()
     plain = plain_console_requested(console, plain)
     if plain:
         console = Console(force_terminal=False, no_color=True)
     dashboard = Dashboard(Registry.from_file(config_path), allow_external=allow_external)
-    if inference_test is not None:
+    if has_test:
         # Validate the caller boundary and model before any optional catalog work.
         source = dashboard.registry.source(source_name, allowed_scopes=(
             ('local', 'institutional', 'external') if allow_external else ('local', 'institutional')))
         source._selected_model(model)
     if probe:
         dashboard.probe()
+    test_result = None
     if inference_test is not None:
-        dashboard.test(source_name, model=model, test=inference_test)
+        test_result = dashboard.test(source_name, model=model, test=inference_test,
+                                     reasoning=reasoning, implementation=implementation)
+    elif suite is not None:
+        test_result = dashboard.test_system_one(source_name, model=model, reasoning=reasoning,
+                                                implementation=implementation)
     last_probe = time.monotonic()
     snapshot = dashboard.snapshot()
     if as_json:
         _json(snapshot)
+        if test_result is not None and not test_result.ok:
+            raise click.exceptions.Exit(1)
         return
     if not watch:
         console.print(render_dashboard(snapshot, plain=plain))
+        if test_result is not None and not test_result.ok:
+            raise click.exceptions.Exit(1)
         return
     try:
         if plain:

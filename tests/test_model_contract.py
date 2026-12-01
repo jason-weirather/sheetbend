@@ -102,9 +102,12 @@ def test_all_report_collects_failures_with_no_schema_changes(config, monkeypatch
     monkeypatch.setattr(source, "list_models", lambda **kwargs: ["test-model"])
     report = source.check_all()
     assert not report.ok
-    assert len(report.results) == 6
+    assert len(report.results) == 12
     assert report.results[0].ok
-    assert [r.test for r in report.results] == ["models", "text", "schema", "stream", "tools", "vision"]
+    assert [r.test for r in report.results] == [
+        "models", "text", "schema", "stream", "tools", "vision",
+        "predicate", "choice", "score", "rank", "extract", "compose",
+    ]
     Draft202012Validator(load_schema("check-report")).validate(report.to_dict())
     assert report.results[2].declared is False
     assert source.to_dict() == original
@@ -128,7 +131,7 @@ def test_top_json_ignores_invalid_configuration(tmp_path, monkeypatch):
 def test_all_and_test_are_mutually_exclusive():
     result = CliRunner().invoke(main, ["check", "local", "--all", "--test", "text"])
     assert result.exit_code == 2
-    assert "not both" in result.output
+    assert "only one" in result.output and "--all" in result.output and "--test" in result.output
 
 
 @pytest.mark.parametrize("application,tool", [("", None), ("\n", None), ("x"*81, None), ("valid", "\x1b[31m")])

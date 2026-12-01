@@ -12,8 +12,9 @@ from jsonschema import Draft202012Validator
 from .check_result import CheckResult
 from .errors import ProbeError, SheetbendError
 from .source import Source
+from .system_one import PRIMITIVES, probe_primitive, select_implementation
 
-TESTS = ("models", "text", "schema", "stream", "tools", "vision", "credentials", "system_one")
+TESTS = ("models", "text", "schema", "stream", "tools", "vision", "credentials", "system_one") + PRIMITIVES
 _CAPABILITY = {"schema": "json_schema", "stream": "streaming", "tools": "tools", "vision": "vision", "system_one": "system_one"}
 _PROBE_SCHEMA = {
     "type": "object", "properties": {"ok": {"type": "boolean", "enum": [True]}},
@@ -86,6 +87,7 @@ def _probe_generation(
 
 def check_source(
     source: Source, *, test: str, model: str, reasoning: str | None = None,
+    implementation: str | None = None,
 ) -> CheckResult:
     if test not in TESTS:
         raise ValueError(f"test must be one of {list(TESTS)}.")
@@ -95,8 +97,21 @@ def check_source(
     declared = (source.to_dict()["models"].get(model, {}).get("capabilities", {}).get(capability)
                 if capability else None)
     model_ids: tuple[str, ...] = ()
+    selected_implementation = None
     try:
-        if test == "credentials":
+        if test in PRIMITIVES:
+            selected_implementation = select_implementation(
+                source, model=model, test=test, implementation=implementation,
+            )
+            capability = "system_one" if selected_implementation == "native" else "json_schema"
+            declared = source.to_dict()["models"].get(model, {}).get("capabilities", {}).get(capability)
+            probe_primitive(
+                source, model=model, test=test, reasoning=reasoning,
+                implementation=selected_implementation,
+            )
+            message = (f"Passed the synthetic {test} task and response contract; "
+                       "not a general accuracy, latency, or calibration benchmark.")
+        elif test == "credentials":
             source.resolve_auth()
             message = "Credential is readable and header-safe; endpoint acceptance was not tested."
         elif test == "system_one":
@@ -130,4 +145,5 @@ def check_source(
         source=source.name, model=model, test=test, ok=ok,
         elapsed_seconds=time.monotonic() - started, message=message,
         observed_at=observed_at, declared=declared, model_ids=model_ids,
+        implementation=selected_implementation,
     )

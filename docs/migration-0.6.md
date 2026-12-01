@@ -59,7 +59,8 @@ ruff check .
 python -m pip wheel --no-deps --wheel-dir dist .
 ```
 
-CI installs both integrations and requires them. The regular test suite uses
+The local verification commands above install both integrations and require them.
+The regular test suite uses
 synthetic loopback providers, not real model accuracy tests. Optional integration
 modules may skip in a minimal local installation; a skipped integration is not a
 pass. A live Mac/oMLX check, actual Keychain authorization, SSH forwarding, and a

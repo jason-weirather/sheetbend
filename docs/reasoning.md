@@ -191,12 +191,19 @@ Reference: [LLM 0.35 Chat implementation](https://github.com/simonw/llm/blob/0.3
 sheetbend check laptop --test text --reasoning off
 sheetbend check laptop --test stream --reasoning on
 sheetbend check laptop --all --reasoning off
+sheetbend check laptop --suite system_one --implementation json_schema --reasoning off
+sheetbend check laptop --test extract --reasoning off
 ```
 
 `Source.check(test="text", reasoning="off")` and
-`Source.check_all(reasoning="off")` use the same resolver. All five generation
-probes in `--all` use the choice; the catalog has no reasoning parameter. A
-catalog-only check rejects `--reasoning`, rather than ignoring the argument.
+`Source.check_all(reasoning="off")` use the same resolver. Chat generation probes
+in `--all`, including JSON-schema System One primitives, use the choice. So does
+`Source.check_system_one(implementation="json_schema", reasoning="off")`.
+Catalogs, credentials, and native System One requests have no chat reasoning
+parameter. A suite applies reasoning only to its chat members. A single native
+test rejects an explicit reasoning argument; choose `implementation="json_schema"`
+to compare a primitive with chat reasoning controlled. The System One name alone
+does not enable non-thinking mode.
 An unconfigured diagnostic model has unknown reasoning support and does not borrow
 another model's declaration. Configure it before demanding a reasoning mode.
 
@@ -205,8 +212,9 @@ parameters. A server can ignore an unsupported field. A short answer, an empty
 reasoning trace, and an HTTP 200 are not proof that internal thinking was disabled.
 Check server documentation, benchmark the actual installation, and inspect any
 provider-reported usage independently. Sheetbend does not certify hidden compute.
-The existing diagnostic and activity schemas remain unchanged; retain
-`source.resolve_reasoning(...).to_dict()` separately when saving an experiment.
+Diagnostic results identify the selected primitive implementation, while the
+resolved reasoning plan remains separate. Retain
+`source.resolve_reasoning(...).to_dict()` when saving an experiment.
 
 Hiding reasoning output is different from disabling its generation. vLLM, for
 example, documents `include_reasoning=false` as suppressing returned reasoning

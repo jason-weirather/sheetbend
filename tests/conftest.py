@@ -36,7 +36,60 @@ def isolated_config(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def endpoint() -> Iterator[dict[str, Any]]:
+def primitive_chat_reply():
+    """Independent loopback answers for the documented synthetic primitive tasks."""
+    answers = {
+        "predicate": {"ready": True, "archived": False},
+        "choice": {"listing": "read", "removal": "delete"},
+        "score": {"complete": 2, "empty": 0},
+        "rank": {"order": ["B", "A", "C"]},
+        "extract": {"person": {"name": "Nora Velez", "email": None},
+                    "files": ["alpha.csv", "beta.csv"]},
+        "compose": {"steps": [{"tool": "sort", "arguments": []},
+                              {"tool": "uniq", "arguments": ["-d"]}]},
+    }
+
+    def reply(body):
+        for message in body.get("messages", []):
+            content = message.get("content")
+            if not isinstance(content, str):
+                continue
+            for name, answer in answers.items():
+                if content.startswith(f"System One primitive check: {name}.\n"):
+                    return json.dumps(answer)
+        return None
+
+    return reply
+
+
+@pytest.fixture
+def primitive_native_reply():
+    def reply(body):
+        answers = {}
+        for name, question in body["questions"].items():
+            kind = question["type"]
+            if kind == "noul":
+                answers[name] = {"type": kind, "noul": 0.1 if name == "archived" else 0.75}
+            else:
+                options = (list(question["criteria"]) if kind == "choice"
+                           else [str(i) for i in range(len(question["criteria"]))])
+                correct = {"listing": "read", "removal": "delete",
+                           "complete": "2", "empty": "0"}.get(name, options[0])
+                answers[name] = {
+                    "type": kind,
+                    "probabilities": {option: float(option == correct) for option in options},
+                    "confidence": 1.0,
+                    ("choice" if kind == "choice" else "score"):
+                        correct if kind == "choice" else float(correct),
+                }
+        return {"model": body["model"], "answers": answers,
+                "usage": {"input_tokens": 8, "output_tokens": 0}}
+
+    return reply
+
+
+@pytest.fixture
+def endpoint(primitive_chat_reply, primitive_native_reply) -> Iterator[dict[str, Any]]:
     state: dict[str, Any] = {"requests": [], "status": 200, "content": None}
 
     class Handler(BaseHTTPRequestHandler):
@@ -61,8 +114,14 @@ def endpoint() -> Iterator[dict[str, Any]]:
                 payload = {"error": {"message": "DO_NOT_PRINT_PROVIDER_BODY", "type": "test"}}
             elif body is None:
                 payload = {"data": [{"id": "test-model"}, {"id": "another-model"}]}
+            elif self.path == "/v1/systemone":
+                payload = primitive_native_reply(body)
+                if state.get("invalid_native"):
+                    payload["answers"] = {}
             else:
                 content = state["content"]
+                if content is None:
+                    content = primitive_chat_reply(body)
                 if content is None:
                     content = '{"ok":true}' if "response_format" in body else "OK"
                     if any(isinstance(m.get("content"), list) and any(
@@ -125,7 +184,7 @@ def isolated_runtime(tmp_path, monkeypatch):
 
 
 def pytest_sessionstart(session):
-    """CI must not accidentally report success after skipping the LLM integration."""
+    """Local release checks must not report success after skipping the LLM integration."""
     import os
     if os.environ.get("SHEETBEND_REQUIRE_LLM_TESTS") == "1":
         try:
