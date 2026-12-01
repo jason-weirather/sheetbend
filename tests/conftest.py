@@ -43,20 +43,18 @@ def primitive_chat_reply():
         "choice": {"listing": "read", "removal": "delete"},
         "score": {"complete": 2, "empty": 0},
         "rank": {"order": ["B", "A", "C"]},
-        "extract": {"person": {"name": "Nora Velez", "email": None},
-                    "files": ["alpha.csv", "beta.csv"]},
-        "compose": {"steps": [{"tool": "sort", "arguments": []},
-                              {"tool": "uniq", "arguments": ["-d"]}]},
+        "extract": {"record": {"person": {"name": "Nora Velez", "email": None},
+                               "files": ["alpha.csv", "beta.csv"]}},
+        "compose": {"plan": {"steps": [{"tool": "sort", "arguments": []},
+                                       {"tool": "uniq", "arguments": ["-d"]}]}},
     }
 
     def reply(body):
-        for message in body.get("messages", []):
-            content = message.get("content")
-            if not isinstance(content, str):
-                continue
-            for name, answer in answers.items():
-                if content.startswith(f"System One primitive check: {name}.\n"):
-                    return json.dumps(answer)
+        schema = body.get("response_format", {}).get("json_schema", {}).get("schema", {})
+        names = set(schema.get("properties", {}))
+        for answer in answers.values():
+            if names == set(answer):
+                return json.dumps(answer)
         return None
 
     return reply
@@ -115,7 +113,7 @@ def endpoint(primitive_chat_reply, primitive_native_reply) -> Iterator[dict[str,
             elif body is None:
                 payload = {"data": [{"id": "test-model"}, {"id": "another-model"}]}
             elif self.path == "/v1/systemone":
-                payload = primitive_native_reply(body)
+                payload = state.get("native_content") or primitive_native_reply(body)
                 if state.get("invalid_native"):
                     payload["answers"] = {}
             else:

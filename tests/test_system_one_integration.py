@@ -51,10 +51,10 @@ def test_json_primitive_suite_uses_schema_reasoning_and_content_free_telemetry(c
     ("choice", {"listing": "read", "removal": "write"}),
     ("score", {"complete": 0, "empty": 2}),
     ("rank", {"order": ["A", "B", "C"]}),
-    ("extract", {"person": {"name": "Nora Velez", "email": "invented@example.test"},
-                 "files": ["alpha.csv", "beta.csv"]}),
-    ("compose", {"steps": [{"tool": "uniq", "arguments": ["-d"]},
-                           {"tool": "sort", "arguments": []}]}),
+    ("extract", {"record": {"person": {"name": "Nora Velez", "email": "invented@example.test"},
+                            "files": ["alpha.csv", "beta.csv"]}}),
+    ("compose", {"plan": {"steps": [{"tool": "uniq", "arguments": ["-d"]},
+                                    {"tool": "sort", "arguments": []}]}}),
 ])
 def test_schema_valid_wrong_answers_fail_once_without_changing_transport(config, endpoint, primitive, wrong):
     source = _source(config, endpoint, native=True)

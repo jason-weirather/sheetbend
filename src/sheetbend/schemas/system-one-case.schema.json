@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sheetbend:system-one-case:1",
+  "title": "Sheetbend System One evaluation case, version 1",
+  "description": "A reusable task plus expected normalized answer values for Source.evaluate_system_one(case). Model/source/implementation/reasoning remain invocation options. Only task is sent to the model; expected values and tolerances remain local. validate_case() must additionally validate the task, its embedded output schemas, exact expected question names and values, and that tolerances reference only score questions. A case is one request, not a scheduled job or persistent evaluation store. Case JSON nesting is limited to 128 levels; embedded output schemas have their separately documented expansion limits.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "task",
+    "expected"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Case format version, independent of package and source config versions."
+    },
+    "task": {
+      "$ref": "#/$defs/task",
+      "description": "Exactly the same System One task accepted by Source.system_one(). This is the only case field used as model input."
+    },
+    "expected": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {},
+      "description": "One expected raw answer value for every task question, keyed by the exact question name. Use true for a predicate, an option ID for a choice, a number for a score, a full ordered ID array for rank, and the schema-defined JSON value for extract/compose. Do not include the result type/value wrapper. Every value must satisfy that question output contract. Object key order is ignored; array order matters; Boolean true is distinct from numeric 1. Numerically equal 1 and 1.0 compare equal."
+    },
+    "tolerances": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "description": "Optional nonnegative absolute error allowance by score question name. |actual - expected| <= tolerance passes, inclusively. Only score questions may appear here. Omitted entries use exact comparison; extraction/compose numeric values never receive implicit tolerance. No relative tolerance, model judge, custom code, or calibrated-probability claim is implied."
+    }
+  },
+  "$defs": {
+    "task": {
+      "title": "Sheetbend System One task, version 1",
+      "description": "Portable task data for Source.system_one(task). A task is independent of source/model/credentials/reasoning, which are invocation options. All questions use the same supplied state and are answered in one request; there are no references between answer values or implicit file/URL reads. This is a Sheetbend contract inspired by state + questions, not the native /systemone wire payload. The native adapter translates predicate to noul; JSON-schema chat supports all six primitives. Run validate_task() for embedded-schema and finite-JSON checks in addition to ordinary JSON Schema validation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "state",
+        "questions"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "integer",
+          "const": 1,
+          "description": "Task format version; distinct from source config and package versions."
+        },
+        "state": {
+          "type": [
+            "string",
+            "object",
+            "array"
+          ],
+          "description": "Text or finite JSON input available to every question. Paths, URLs, and image names here are ordinary data; this API does not read files, retrieve URLs, attach images, or execute embedded instructions."
+        },
+        "questions": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 64,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/predicate"
+              },
+              {
+                "$ref": "#/$defs/choice"
+              },
+              {
+                "$ref": "#/$defs/score"
+              },
+              {
+                "$ref": "#/$defs/rank"
+              },
+              {
+                "$ref": "#/$defs/extract"
+              },
+              {
+                "$ref": "#/$defs/compose"
+              }
+            ]
+          },
+          "description": "One to 64 named questions. Each name starts with an ASCII letter and contains at most 64 letters, digits, or underscores. Names are exact result keys. All are required; partial answers are rejected."
+        }
+      },
+      "examples": [
+        {
+          "schema_version": 1,
+          "state": {
+            "request": "List the files in records/"
+          },
+          "questions": {
+            "read_only": {
+              "type": "predicate",
+              "instructions": "Can this request be fulfilled without modifying any files?"
+            },
+            "operation": {
+              "type": "choice",
+              "instructions": "Classify the requested operation.",
+              "criteria": {
+                "read": "Inspect existing state",
+                "write": "Modify existing state",
+                "delete": "Remove stored content"
+              }
+            },
+            "directory": {
+              "type": "extract",
+              "instructions": "Extract the directory named in the request.",
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "option_set": {
+      "description": "Two to 255 distinct option IDs, either an ordered list or an object mapping IDs to descriptions (null means no description). IDs are the exact strings returned in answers; descriptions are instructions, not output labels.",
+      "oneOf": [
+        {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 255,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        {
+          "type": "object",
+          "minProperties": 2,
+          "maxProperties": 255,
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      ]
+    },
+    "predicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Determine whether a statement is true. Normalized value is a Boolean. Native noul probabilities >0.5 map to true and <0.5 to false; exactly 0.5 raises TaskResponseError. A native probability is retained as evidence, not asserted to be calibrated.",
+      "required": [
+        "type",
+        "instructions"
+      ],
+      "properties": {
+        "type": {
+          "const": "predicate",
+          "description": "The portable intellectual operation; this is not a provider endpoint name."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Define the question and interpretation of state. State is input data; instructions carry task intent. A model answer is still an inference, not a deterministic correctness guarantee."
+        },
+        "criteria": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "true",
+            "false"
+          ],
+          "properties": {
+            "true": {
+              "type": "string"
+            },
+            "false": {
+              "type": "string"
+            }
+          },
+          "description": "Optional descriptions of the true and false meanings, matching the native noul criteria structure."
+        }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Choose exactly one declared option. Normalized value is the option ID string, never its description.",
+      "required": [
+        "type",
+        "instructions",
+        "criteria"
+      ],
+      "properties": {
+        "type": {
+          "const": "choice",
+          "description": "The portable intellectual operation; this is not a provider endpoint name."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Define the question and interpretation of state. State is input data; instructions carry task intent. A model answer is still an inference, not a deterministic correctness guarantee."
+        },
+        "criteria": {
+          "$ref": "#/$defs/option_set"
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Evaluate on an ordered scale. Normalized value is a finite number from 0 through len(criteria)-1 inclusive. Fractional values are permitted; native scores can be distribution-weighted values. No integer rounding or probability calibration is inferred.",
+      "required": [
+        "type",
+        "instructions",
+        "criteria"
+      ],
+      "properties": {
+        "type": {
+          "const": "score",
+          "description": "The portable intellectual operation; this is not a provider endpoint name."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Define the question and interpretation of state. State is input data; instructions carry task intent. A model answer is still an inference, not a deterministic correctness guarantee."
+        },
+        "criteria": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 255,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "description": "Ordered level descriptions. The first has numeric value 0, second 1, and so on. Describe enough detail to make the scale meaningful.",
+          "examples": [
+            [
+              "Absent",
+              "Partial",
+              "Complete"
+            ]
+          ]
+        }
+      }
+    },
+    "rank": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Return a complete ordered permutation of the option IDs. Every ID occurs exactly once. Instructions define the ordering criterion and any tie policy. Native System One has no rank operation in this contract.",
+      "required": [
+        "type",
+        "instructions",
+        "criteria"
+      ],
+      "properties": {
+        "type": {
+          "const": "rank",
+          "description": "The portable intellectual operation; this is not a provider endpoint name."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Define the question and interpretation of state. State is input data; instructions carry task intent. A model answer is still an inference, not a deterministic correctness guarantee."
+        },
+        "criteria": {
+          "$ref": "#/$defs/option_set"
+        }
+      }
+    },
+    "extract": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Recover information present in state using the supplied answer schema. Describe how to represent missing data, for example null or an empty array. Validation checks structure, not whether a value is faithful to the source.",
+      "required": [
+        "type",
+        "instructions",
+        "schema"
+      ],
+      "properties": {
+        "type": {
+          "const": "extract",
+          "description": "The portable intellectual operation; this is not a provider endpoint name."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Define the question and interpretation of state. State is input data; instructions carry task intent. A model answer is still an inference, not a deterministic correctness guarantee."
+        },
+        "schema": {
+          "type": [
+            "object",
+            "boolean"
+          ],
+          "description": "Self-contained JSON Schema Draft 2020-12 for this answer value, including scalar and array roots. Sheetbend validates the schema offline and expands acyclic local JSON Pointer $ref references (for example #/$defs/record). Remote references, $id, anchors, dynamic references, other explicit dialects, recursive references, more than 64 schema levels or 10000 expanded schema nodes are rejected before inference. $defs and definitions are supported; format is an annotation, not an asserted constraint. Provider-supported schema subsets may be narrower. validate_task() supplements this document schema with these rules.",
+          "examples": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "filename": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "filename",
+                "email"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    "compose": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Construct an answer satisfying the supplied schema and stated constraints. It may propose a plan or commands, but Sheetbend never executes proposed tools or plans. Application-specific semantic and authorization checks remain the caller's responsibility.",
+      "required": [
+        "type",
+        "instructions",
+        "schema"
+      ],
+      "properties": {
+        "type": {
+          "const": "compose",
+          "description": "The portable intellectual operation; this is not a provider endpoint name."
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S",
+          "description": "Define the question and interpretation of state. State is input data; instructions carry task intent. A model answer is still an inference, not a deterministic correctness guarantee."
+        },
+        "schema": {
+          "type": [
+            "object",
+            "boolean"
+          ],
+          "description": "Self-contained JSON Schema Draft 2020-12 for this answer value, including scalar and array roots. Sheetbend validates the schema offline and expands acyclic local JSON Pointer $ref references (for example #/$defs/record). Remote references, $id, anchors, dynamic references, other explicit dialects, recursive references, more than 64 schema levels or 10000 expanded schema nodes are rejected before inference. $defs and definitions are supported; format is an annotation, not an asserted constraint. Provider-supported schema subsets may be narrower. validate_task() supplements this document schema with these rules.",
+          "examples": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "filename": {
+                  "type": "string"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "filename",
+                "email"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "schema_version": 1,
+      "task": {
+        "schema_version": 1,
+        "state": {
+          "request": "List the files in records/"
+        },
+        "questions": {
+          "read_only": {
+            "type": "predicate",
+            "instructions": "Can this request be fulfilled without modifying any files?"
+          },
+          "operation": {
+            "type": "choice",
+            "instructions": "Classify the requested operation.",
+            "criteria": {
+              "read": "Inspect existing state",
+              "write": "Modify existing state",
+              "delete": "Remove stored content"
+            }
+          },
+          "directory": {
+            "type": "extract",
+            "instructions": "Extract the directory named in the request.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "expected": {
+        "read_only": true,
+        "operation": "read",
+        "directory": "records/"
+      }
+    }
+  ]
+}

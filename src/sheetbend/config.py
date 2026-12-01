@@ -18,9 +18,20 @@ from .errors import ConfigError, SelectionError
 PathLike = str | os.PathLike[str]
 
 
+SCHEMA_NAMES = (
+    "config", "check", "check-report", "activity", "reasoning-plan", "dashboard",
+    "system-one-task", "system-one-result", "system-one-case", "system-one-evaluation",
+)
+
+
 def load_schema(name: str = "config") -> dict[str, Any]:
-    """Return an independent packaged config, check, check-report, activity, or reasoning-plan schema."""
-    if name not in {"config", "check", "check-report", "activity", "reasoning-plan", "dashboard"}:
+    """Return a fresh copy of a packaged contract; never resolve external references.
+
+    System One task/result and case/evaluation schemas document the portable
+    programming interface. ``validate_task`` and ``validate_case`` additionally
+    enforce cross-field rules and validate embedded output schemas offline.
+    """
+    if name not in SCHEMA_NAMES:
         raise ValueError("Unknown packaged schema name.")
     resource = files("sheetbend").joinpath("schemas", f"{name}.schema.json")
     return json.loads(resource.read_text(encoding="utf-8"))

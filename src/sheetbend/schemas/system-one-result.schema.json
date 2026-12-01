@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sheetbend:system-one-result:1",
+  "title": "Sheetbend System One task result, version 1",
+  "description": "Normalized result from Source.system_one(). Validate against this envelope and use validate_result(task, result) to enforce exact question names, matching types, task-specific option sets/scale/schema, and native evidence consistency. Structural success does not establish semantic correctness. No task state is embedded in this envelope; answer values may contain sensitive content and are returned only to the caller.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "source",
+    "model",
+    "implementation",
+    "answers"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Selected configured Sheetbend source name."
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Selected model identifier; the request never silently changes model."
+    },
+    "implementation": {
+      "enum": [
+        "native",
+        "json_schema"
+      ],
+      "description": "The one implementation used for the entire task. No splitting, retries, or fallback between implementations."
+    },
+    "answers": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 64,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/predicate"
+          },
+          {
+            "$ref": "#/$defs/choice"
+          },
+          {
+            "$ref": "#/$defs/score"
+          },
+          {
+            "$ref": "#/$defs/rank"
+          },
+          {
+            "$ref": "#/$defs/extract"
+          },
+          {
+            "$ref": "#/$defs/compose"
+          }
+        ]
+      },
+      "description": "Exactly one typed answer for each requested question. Read answers[name].value; native evidence, when present, remains separate."
+    }
+  },
+  "$defs": {
+    "predicate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "predicate"
+        },
+        "value": {
+          "type": "boolean"
+        },
+        "native": {
+          "type": "object",
+          "description": "The original validated provider answer, including available native probability distribution and confidence fields. Present only when implementation is native. Not a calibration guarantee."
+        }
+      }
+    },
+    "choice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "choice"
+        },
+        "value": {
+          "type": "string"
+        },
+        "native": {
+          "type": "object",
+          "description": "The original validated provider answer, including available native probability distribution and confidence fields. Present only when implementation is native. Not a calibration guarantee."
+        }
+      }
+    },
+    "score": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "score"
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "native": {
+          "type": "object",
+          "description": "The original validated provider answer, including available native probability distribution and confidence fields. Present only when implementation is native. Not a calibration guarantee."
+        }
+      }
+    },
+    "rank": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "rank"
+        },
+        "value": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 255,
+          "uniqueItems": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "native": {
+          "type": "object",
+          "description": "The original validated provider answer, including available native probability distribution and confidence fields. Present only when implementation is native. Not a calibration guarantee."
+        }
+      }
+    },
+    "extract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "extract"
+        },
+        "value": {},
+        "native": {
+          "type": "object",
+          "description": "The original validated provider answer, including available native probability distribution and confidence fields. Present only when implementation is native. Not a calibration guarantee."
+        }
+      }
+    },
+    "compose": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "compose"
+        },
+        "value": {},
+        "native": {
+          "type": "object",
+          "description": "The original validated provider answer, including available native probability distribution and confidence fields. Present only when implementation is native. Not a calibration guarantee."
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "implementation": {
+            "const": "native"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "required": [
+                "native"
+              ],
+              "properties": {
+                "type": {
+                  "enum": [
+                    "predicate",
+                    "choice",
+                    "score"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "not": {
+                "required": [
+                  "native"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "examples": [
+    {
+      "schema_version": 1,
+      "source": "studio",
+      "model": "YOUR_MODEL_ID",
+      "implementation": "json_schema",
+      "answers": {
+        "read_only": {
+          "type": "predicate",
+          "value": true
+        },
+        "operation": {
+          "type": "choice",
+          "value": "read"
+        },
+        "directory": {
+          "type": "extract",
+          "value": "records/"
+        }
+      }
+    },
+    {
+      "schema_version": 1,
+      "source": "studio",
+      "model": "YOUR_NATIVE_MODEL_ID",
+      "implementation": "native",
+      "answers": {
+        "ready": {
+          "type": "predicate",
+          "value": true,
+          "native": {
+            "type": "noul",
+            "noul": 0.93
+          }
+        }
+      }
+    }
+  ]
+}

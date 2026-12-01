@@ -140,6 +140,21 @@ For persistent or remote clients, supply that gateway's base URL, authorized
 client token, and exported model alias using the application's own configuration.
 Gateway client tokens are separate from oMLX/provider keys.
 
+## Portable System One tasks through a gateway
+
+The Python `source.system_one(task)` API compiles a portable task into the existing
+Chat Completions or native System One request. It does not introduce a `/tasks`
+endpoint, and a portable task document cannot be posted directly as a native
+`/v1/systemone` body.
+
+Configure a Sheetbend client's source with the gateway base URL, its client token,
+and the exported model alias. Declare `chat`/`json_schema` or native `system_one`
+according to the granted route. The same task and evaluation APIs then work
+through the gateway while its grants, capabilities, and bound reasoning policy
+continue to apply. There is one complete task request, with no implementation
+splitting or fallback. See [System One tasks](system-one.md) for the portable
+request/result contract and examples.
+
 ## Compatibility and limits
 
 This is a deliberately bounded Chat Completions subset, not a universal reverse

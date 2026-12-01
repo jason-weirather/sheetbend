@@ -685,3 +685,43 @@ def test_server_socket_is_loopback_only(gateway_config):
     with GatewayServer(Gateway.configured(Registry.from_dict(gateway_config)), port=0) as server:
         assert server._socket.getsockname()[0] == '127.0.0.1'
         assert server.is_alive
+
+
+@pytest.mark.parametrize('implementation', ['native', 'json_schema'])
+def test_portable_public_task_uses_existing_authenticated_gateway(
+    gateway_config, upstream, implementation,
+):
+    if implementation == 'json_schema':
+        pytest.importorskip('llm', reason='Optional LLM extra is not installed')
+    declaration = {'control': 'chat_template_kwargs'}
+    gateway_config['sources']['local']['models']['test-model']['reasoning'] = declaration
+    definition = {'schema_version': 1, 'state': 'The package is ready and not archived.',
+                  'questions': {
+                      'ready': {'type': 'predicate', 'instructions': 'The package is ready.'},
+                      'archived': {'type': 'predicate', 'instructions': 'The package is archived.'},
+                  }}
+    with GatewayServer(Gateway.configured(Registry.from_dict(gateway_config)), port=0) as server:
+        client = deepcopy(gateway_config)
+        client.pop('gateway')
+        client['sources']['local'].update(
+            base_url=server.base_url, default_model='chat',
+            auth={'type': 'bearer', 'credential': 'alice'},
+            models={'chat': {'capabilities': {'system_one': True, 'json_schema': True},
+                             'reasoning': declaration}},
+        )
+        result = Registry.from_dict(client).source().system_one(
+            definition, implementation=implementation,
+            reasoning='off' if implementation == 'json_schema' else None,
+            application='task-client', tool='inspect-package',
+        )
+    assert result['model'] == 'chat'
+    assert result['answers']['ready']['value'] is True
+    assert result['answers']['archived']['value'] is False
+    assert result['implementation'] == implementation
+    assert len(upstream['requests']) == 1
+    request = upstream['requests'][0]
+    assert request['path'] == ('/v1/systemone' if implementation == 'native' else '/v1/chat/completions')
+    assert request['body']['model'] == 'test-model'
+    assert request['headers']['Authorization'] == 'Bearer ' + PROVIDER_KEY
+    assert CLIENT_A not in json.dumps(request)
+    assert not active()

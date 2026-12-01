@@ -10,7 +10,7 @@ python -m pip install -e '.[llm,gateway]'
 sheetbend version
 ```
 
-The version is 0.7.0; the config remains schema 2. Existing environment auth still
+The version is 0.8.0; the config remains schema 2. Existing environment auth still
 works. Stop/restart old callers and notebook kernels after upgrading. The optional
 LLM integration still has the bounded dependency range in `pyproject.toml`.
 

@@ -21,26 +21,28 @@ applications using your sources on this host. Version 0.4 added explicit reasoni
 controls. Version 0.5 makes `allowed_scopes` an ordered source preference: caller
 boundaries can select the best permitted scope without hard-coding a source name.
 
-**Version 0.7 adds first-class System One primitive checks:** `predicate`, `choice`,
-`score`, `rank`, `extract`, and `compose`. Run them as a suite or individually,
-through structured JSON chat or the supported native decision operations. Results
-identify the implementation and check simple synthetic correctness. See the
-[System One guide](docs/system-one.md) for the boundary between these tests and
-the existing native `system_one` capability.
+**Version 0.8 makes System One tasks reusable in applications and evaluations.**
+Define `predicate`, `choice`, `score`, `rank`, `extract`, and `compose` questions in
+one versioned JSON task, then call `source.system_one(task)`. The same task contract
+powers the built-in checks and user-defined expected-answer cases. Packaged schemas,
+[complete examples](examples/system-one), and the [System One guide](docs/system-one.md)
+describe the request, result, and implementation boundaries.
 
 **Gateway delivery keeps provider credentials in Sheetbend.** `sheetbend run` launches
 an application with an ephemeral gateway URL/token; `sheetbend serve` exposes
 explicitly granted model routes. Upstream keys stay in the gateway. Credentials
 can come from environment variables, owner-only text/TOML files, or macOS Keychain.
 `sheetbend dashboard` shows configured models, references, and routes offline;
-`--probe` adds cheap, cached access/catalog checks. System One is an independent
-model capability and native HTTP/Python interface.
+`--probe` adds cheap, cached access/catalog checks. The System One task family
+includes six primitives; the `system_one` capability flag continues to identify
+the native HTTP/Python decision interface.
 
 Start with the [Mac Studio quickstart](docs/studio-quickstart.md), then see
 [credential references](docs/credentials.md), [gateway adapters and HTTP endpoints](docs/gateway.md),
 [multi-computer configuration](docs/networking.md), and [System One](docs/system-one.md).
-The [0.7 migration notes](docs/migration-0.7.md) describe diagnostic changes; the
-[0.6 migration notes](docs/migration-0.6.md) cover gateway compatibility and limits.
+The [0.8 migration notes](docs/migration-0.8.md) describe the portable task API;
+[0.7](docs/migration-0.7.md) covers primitive diagnostics and
+[0.6](docs/migration-0.6.md) covers gateway compatibility and limits.
 
 ## Install
 
@@ -298,6 +300,204 @@ objects, and no Sheetbend `prompt()` or `generate()` is introduced. Application
 validation remains appropriate: an endpoint accepting a schema is not proof of
 arbitrary schema enforcement.
 
+## Portable System One tasks
+
+A task is an ordinary JSON-compatible dictionary: `schema_version=1`, input
+`state`, and named `questions`. The same document can live in a JSON file and be
+used by another application. Model IDs, credentials, and reasoning controls stay
+in the source configuration or invocation, outside the task.
+
+Portability means reusing the task with compatible configured Sheetbend sources;
+the adapters translate it into chat or native requests. Embedded answer schemas
+use ordinary JSON Schema. Other frameworks can consume these exported contracts
+and provide an adapter for their own endpoints.
+
+For JSON-schema execution, configure the selected model with `chat=true` and
+`json_schema=true`. The following complete example uses the default model of an
+already configured `studio` source:
+
+```python
+from sheetbend import Registry, validate_task
+
+source = Registry.from_file().source("studio", allowed_scopes=("local",))
+task = validate_task({
+    "schema_version": 1,
+    "state": {"request": "Find duplicate lines in records.txt without changing the file."},
+    "questions": {
+        "read_only": {
+            "type": "predicate",
+            "instructions": "The request can be fulfilled without modifying files.",
+        },
+        "operation": {
+            "type": "choice",
+            "instructions": "Classify the requested operation.",
+            "criteria": {
+                "read": "Inspect or report existing data.",
+                "write": "Create or modify files.",
+                "delete": "Remove files.",
+            },
+        },
+        "filename": {
+            "type": "extract",
+            "instructions": "Extract the input filename exactly as written.",
+            "schema": {"type": "string", "minLength": 1},
+        },
+    },
+})
+
+result = source.system_one(
+    task,
+    implementation="json_schema",
+    application="any",
+    tool="interpret-request",
+)
+read_only = result["answers"]["read_only"]["value"]  # Boolean
+operation = result["answers"]["operation"]["value"]  # A criteria label
+filename = result["answers"]["filename"]["value"]    # String
+print(read_only, operation, filename)
+```
+
+`validate_task()` is offline; the invocation validates again before credentials
+or inference. It returns an owned copy without changing the input. A filename or
+URL in `state` is input data: Sheetbend does not read that file or fetch that URL.
+The returned values are model judgments. Your application still validates meaning
+and permitted effects before using them to perform work.
+
+To reuse the same questions for new input, replace only the task state:
+
+```python
+def interpret_request(source, request_text):
+    request_task = {**task, "state": {"request": request_text}}
+    return source.system_one(request_task, implementation="json_schema")["answers"]
+
+answers = interpret_request(source, "List the lines in report.txt without changing it.")
+print(answers["filename"]["value"])
+```
+
+This function reuses `task` from the complete example. Each question sees the
+same state. For a sequence of dependent decisions, call another task with the
+previous result values as its input.
+
+### Define the answer contract
+
+Every question requires a `type` and nonblank `instructions`:
+
+| Type | Definition beyond instructions | Returned `value` |
+| --- | --- | --- |
+| `predicate` | Optional `criteria` descriptions for `true` and `false`. | Boolean. |
+| `choice` | `criteria`: distinct labels, either a list or label-to-description mapping. | One supplied label. |
+| `score` | `criteria`: an ordered list of scale descriptions. | Number on the zero-based scale `0..len(criteria)-1`; fractional values allowed. |
+| `rank` | `criteria`: distinct IDs, either a list or ID-to-description mapping. | Every supplied ID exactly once, ordered according to instructions. |
+| `extract` | `schema`: JSON Schema for information to recover from the input. | Any JSON value satisfying the supplied schema. |
+| `compose` | `schema`: JSON Schema for a proposal to construct under constraints. | Any JSON value satisfying the supplied schema; nothing is executed. |
+
+Tasks have 1-64 questions with names matching `[A-Za-z][A-Za-z0-9_]{0,63}`.
+Choice/rank lists and score scales have 2-255 entries. Unknown fields, duplicate
+JSON keys, nonfinite numbers, invalid output schemas, and invalid definitions
+fail instead of being silently corrected. For missing extraction data, explicitly
+allow `null` and instruct the model to use it when information is absent.
+
+[all-six.task.json](examples/system-one/all-six.task.json) demonstrates all six
+question types, including scalar extraction and nested pipeline composition.
+[native-decisions.task.json](examples/system-one/native-decisions.task.json)
+demonstrates the three types supported by a native decision endpoint.
+Embedded output schemas use Draft 2020-12, with bounded acyclic local references;
+remote references are rejected and `format` is annotation only. See the
+[full schema rules](docs/system-one.md#embedded-output-schemas).
+
+### Read results and choose an implementation
+
+A task result contains `schema_version`, `source`, `model`, `implementation`, and
+`answers`. Each answer is `{ "type": "choice", "value": "read" }` or its
+corresponding primitive. All requested answers are required and locally validated.
+For example, a ranking with duplicates or an unknown choice fails. Shape validation
+does not establish whether a fact was extracted correctly or a plan will work.
+
+With no implementation override, a task consisting entirely of `predicate`,
+`choice`, and `score` uses native decisions when the model declares `system_one`.
+Otherwise the complete task uses JSON-schema chat. **One task is one request**:
+there is no splitting, fallback to another interface, or automatic repair retry.
+Explicit `implementation="native"` rejects unsupported question types before IO.
+
+Native answers retain the original provider answer under their `native` field,
+including its probabilities. A native predicate becomes `true` above 0.5 or `false`
+below 0.5; a tie fails as ambiguous. Generated JSON answers contain no `native`
+field or invented probabilities. `capabilities.system_one` still means the native
+`/systemone` interface; a JSON-schema chat model can perform all six primitives
+without that flag.
+
+Add `model="EXACT_CONFIGURED_MODEL_ID"` to select a model explicitly. Add
+`reasoning="off"` only when the JSON-schema deployment declares a compatible
+control. Omitting it uses the configured default. Native tasks reject explicit
+chat reasoning controls. The System One name alone does not disable thinking.
+
+`TaskValidationError`, `SelectionError`, and `TaskResponseError` distinguish
+invalid task definitions, unsupported selections, and request/response failures.
+They are available from `sheetbend.errors`; credential/dependency errors retain
+their existing classes. See the [error-handling example](docs/system-one.md#handling-errors).
+
+### Evaluate the same task against expected answers
+
+The following reuses `task` and `source` above. Expected answers are compared
+locally and are never sent to the model:
+
+```python
+case = {
+    "schema_version": 1,
+    "task": task,
+    "expected": {
+        "read_only": True,
+        "operation": "read",
+        "filename": "records.txt",
+    },
+}
+evaluation = source.evaluate_system_one(case, implementation="json_schema")
+print(evaluation["ok"])
+print(evaluation["checks"])  # A Boolean result for every question name.
+print(evaluation["result"]["answers"])
+```
+
+`expected` contains raw values for every question, not `{type, value}` wrappers.
+Comparison is exact by default. A nonnegative absolute tolerance can be specified
+for a score question as `"tolerances": {"completeness": 0.25}`; tolerances are not
+allowed on other types. A valid but wrong answer returns `ok=false`. Invalid output
+or failed inference raises an error instead. [request.case.json](examples/system-one/request.case.json)
+is a complete case with native-compatible questions and a score tolerance.
+
+### Load, run, and inspect reusable files
+
+```python
+from sheetbend import Registry, load_task
+
+source = Registry.from_file().source("studio", allowed_scopes=("local",))
+# Run from the repository root, or use an absolute path to your own task file.
+task = load_task("examples/system-one/all-six.task.json")
+result = source.system_one(task, implementation="json_schema")
+```
+
+The corresponding command-line operations print JSON:
+
+```bash
+sheetbend system-one studio --task-file examples/system-one/all-six.task.json --implementation json_schema
+sheetbend evaluate studio --case-file examples/system-one/request.case.json --implementation json_schema
+sheetbend schema --name system-one-task
+sheetbend schema --name system-one-result
+sheetbend schema --name system-one-case
+sheetbend schema --name system-one-evaluation
+```
+
+Evaluation mismatches exit 1; explicit external sources require `--allow-external`.
+`load_case()` and `validate_case()` provide the same offline loading/validation
+pattern for cases. `from sheetbend.config import load_schema` exposes the packaged
+schemas by those names. Task/case helpers also enforce cross-field relationships
+and embedded-schema restrictions beyond the top-level JSON Schema.
+
+[system-one-program.py](examples/system-one-program.py) is an executable application
+example with source/model selection, errors, and result serialization. The
+[System One guide](docs/system-one.md) documents exact request/result contracts,
+native evidence, schema limits, and use through the existing gateway endpoints.
+Version-1 tasks support text/JSON state; use `connect()` for image attachments.
+
 ## Reasoning without model-name branches
 
 Applications express a choice on the connection, not a provider-specific body field:
@@ -356,9 +556,9 @@ Use `connect(reasoning="on")` to require an enabled mode; ordinary capabilities
 such as `requires={"json_schema"}` work independently.
 
 [The reasoning guide](docs/reasoning.md) covers all declarations, defaults, native
-LLM options, provider limitations, and a small comparison benchmark. No new
-inference API, generic raw-body configuration, prompt suffix, or hidden retry is
-introduced.
+LLM options, provider limitations, and a small comparison benchmark. The same
+resolver governs JSON-schema task execution; there is no generic raw-body
+configuration, prompt suffix, or hidden retry.
 
 ## Inspect and verify
 
@@ -405,9 +605,10 @@ Checks send fixed synthetic data, never user files or notebook variables. Text,
 schema, streaming, tools, and vision checks generate responses and may incur
 charges. The tools probe verifies one proposed call and its arguments without
 executing code. The vision probe sends a generated green PNG and requires the
-color to be identified. The six System One primitive checks also require correct
-answers to simple synthetic tasks. These are bounded observations, not benchmarks
-or certifications. Output includes a timestamp and the prior capability declaration
+color to be identified. The six System One primitive checks use the public
+task/evaluation path and require correct answers to simple synthetic cases. These
+are bounded observations, not benchmarks or certifications. Output includes a
+timestamp and the prior capability declaration
 (`null` when not applicable or the model was unconfigured). Primitive results also
 identify `implementation`: `native` or `json_schema`. Their declaration refers to
 the selected transport capability, not a new Boolean flag for each primitive.
@@ -527,8 +728,9 @@ vision, auth, and telemetry. Without the optional extra it is skipped locally,
 which is not an integration pass.
 
 `pyproject.toml` is the sole authored package version. The config, check,
-check-report, activity, reasoning-plan, and dashboard schemas are packaged with `py.typed`. The experimental
-API and Apache-2.0 license remain. See [the branding notes](docs/branding.md) for
+check-report, activity, reasoning-plan, dashboard, and four System One task/result/
+case/evaluation schemas are packaged with `py.typed`. The experimental API and
+Apache-2.0 license remain. See [the branding notes](docs/branding.md) for
 the SVG logo assets and their knot construction.
 
 ### Implementation references

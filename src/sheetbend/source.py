@@ -249,6 +249,62 @@ class Source:
         ) as connected:
             yield connected
 
+    def system_one(
+        self, task: Mapping[str, Any], *, model: str | None = None,
+        implementation: str | None = None, reasoning: str | None = None,
+        application: str | None = None, tool: str | None = None,
+    ) -> dict[str, Any]:
+        """Execute a versioned System One task through one declared model interface.
+
+        ``task`` contains ``schema_version=1``, JSON ``state``, and named
+        ``questions``. See the packaged system-one-task/result schemas and
+        docs/system-one.md for the six question types and normalized answers.
+        All definitions and capabilities are checked before credentials or IO.
+
+        One task makes one request. None selects native only when every question
+        is native-compatible and that capability is declared, otherwise JSON chat.
+        Explicit choices are native/json_schema; no splitting, retries, repair,
+        fallback, or command execution. The input is never mutated. Reasoning
+        controls apply to JSON chat; a native task rejects explicit controls.
+        """
+        return self._system_one(
+            task, model=model, implementation=implementation, reasoning=reasoning,
+            application=application, tool=tool,
+        )
+
+    def _system_one(
+        self, task: Mapping[str, Any], *, model: str | None = None,
+        implementation: str | None = None, reasoning: str | None = None,
+        application: str | None = None, tool: str | None = None, probe: bool = False,
+    ) -> dict[str, Any]:
+        """Shared execution path; only fixed diagnostics may probe undeclared support."""
+        from .tasks import execute_task
+
+        return execute_task(
+            self, task, model=model, implementation=implementation, reasoning=reasoning,
+            application=application, tool=tool, probe=probe,
+        )
+
+    def evaluate_system_one(
+        self, case: Mapping[str, Any], *, model: str | None = None,
+        implementation: str | None = None, reasoning: str | None = None,
+        application: str | None = None, tool: str | None = None,
+    ) -> dict[str, Any]:
+        """Execute one task and compare its answers with a separate expected record.
+
+        The versioned case has ``task`` and ``expected`` fields; optional
+        ``tolerances`` apply only to score questions. Expected values are validated
+        before IO and never sent to the model. Returns the normalized result and
+        a Boolean check per answer; invalid definitions/responses raise rather
+        than becoming an incorrect-answer score. No content is persisted.
+        """
+        from .cases import evaluate_case
+
+        return evaluate_case(
+            self, case, model=model, implementation=implementation, reasoning=reasoning,
+            application=application, tool=tool,
+        )
+
     def check(
         self, *, test: str = "models", model: str | None = None, reasoning: str | None = None,
         implementation: str | None = None,

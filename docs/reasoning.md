@@ -199,6 +199,10 @@ sheetbend check laptop --test extract --reasoning off
 `Source.check_all(reasoning="off")` use the same resolver. Chat generation probes
 in `--all`, including JSON-schema System One primitives, use the choice. So does
 `Source.check_system_one(implementation="json_schema", reasoning="off")`.
+`source.system_one(task, implementation="json_schema", reasoning="off")` and
+`source.evaluate_system_one(case, implementation="json_schema", reasoning="off")`
+use the same resolver. A user task that selects native rejects any explicit
+reasoning argument before inference; an entire mixed task uses JSON-schema chat.
 Catalogs, credentials, and native System One requests have no chat reasoning
 parameter. A suite applies reasoning only to its chat members. A single native
 test rejects an explicit reasoning argument; choose `implementation="json_schema"`

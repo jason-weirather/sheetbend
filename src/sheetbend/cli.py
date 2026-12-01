@@ -10,7 +10,7 @@ from typing import Any, Callable
 import click
 
 from ._version import __version__
-from .config import load_schema
+from .config import load_schema, SCHEMA_NAMES
 from .errors import SheetbendError
 from .registry import Registry
 from .runtime.runtime import Runtime
@@ -49,7 +49,7 @@ def version_command() -> None:
 
 
 @main.command("schema")
-@click.option("--name", type=click.Choice(["config", "check", "check-report", "activity", "reasoning-plan", "dashboard"]), default="config")
+@click.option("--name", type=click.Choice(SCHEMA_NAMES), default="config")
 def schema_command(name: str) -> None:
     """Print a packaged JSON Schema."""
     _json(load_schema(name))
@@ -136,6 +136,72 @@ def check_command(
     else:
         click.echo(str(result))
     if not result.ok:
+        raise click.exceptions.Exit(1)
+
+
+def _task_options(function: Callable[..., Any]) -> Callable[..., Any]:
+    """The same deployment controls for task execution and local case evaluation."""
+    function = click.option("--allow-external", is_flag=True,
+                            help="Explicitly allow sending this task to an external source.")(function)
+    function = click.option("--reasoning", type=click.Choice(reasoning_choices()), default=None,
+                            help="Chat reasoning control; native tasks reject explicit controls.")(function)
+    function = click.option("--implementation", type=click.Choice(["native", "json_schema"]),
+                            default=None, help="Select one interface for the whole task; no fallback.")(function)
+    function = click.option("--model", default=None,
+                            help="Configured model ID; defaults to the source default.")(function)
+    return function
+
+
+@main.command("system-one")
+@click.argument("source_name", required=False)
+@click.option("--task-file", required=True,
+              type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+              help="A system-one-task JSON file. Task contents are sent to the selected model.")
+@_task_options
+@click.pass_obj
+@_errors
+def system_one_command(
+    config_path: Path | None, source_name: str | None, task_file: Path,
+    model: str | None, implementation: str | None, reasoning: str | None,
+    allow_external: bool,
+) -> None:
+    """Execute one portable task and print its normalized JSON result. May incur charges."""
+    from .tasks import load_task
+
+    task = load_task(task_file)
+    scopes = ("local", "institutional", "external") if allow_external else ("local", "institutional")
+    source = Registry.from_file(config_path).source(source_name, allowed_scopes=scopes)
+    _json(source.system_one(
+        task, model=model, implementation=implementation, reasoning=reasoning,
+        application="sheetbend", tool="system-one",
+    ))
+
+
+@main.command("evaluate")
+@click.argument("source_name", required=False)
+@click.option("--case-file", required=True,
+              type=click.Path(path_type=Path, exists=True, dir_okay=False, readable=True),
+              help="A system-one-case JSON file. Expectations stay local.")
+@_task_options
+@click.pass_obj
+@_errors
+def evaluate_command(
+    config_path: Path | None, source_name: str | None, case_file: Path,
+    model: str | None, implementation: str | None, reasoning: str | None,
+    allow_external: bool,
+) -> None:
+    """Run one System One case; print JSON and exit 1 on a mismatch. May incur charges."""
+    from .cases import load_case
+
+    case = load_case(case_file)
+    scopes = ("local", "institutional", "external") if allow_external else ("local", "institutional")
+    source = Registry.from_file(config_path).source(source_name, allowed_scopes=scopes)
+    result = source.evaluate_system_one(
+        case, model=model, implementation=implementation, reasoning=reasoning,
+        application="sheetbend", tool="evaluate:system-one",
+    )
+    _json(result)
+    if not result["ok"]:
         raise click.exceptions.Exit(1)
 
 

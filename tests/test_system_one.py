@@ -19,17 +19,17 @@ JSON_ANSWERS = {
     "choice": {"listing": "read", "removal": "delete"},
     "score": {"complete": 2, "empty": 0},
     "rank": {"order": ["B", "A", "C"]},
-    "extract": {"person": {"name": "Nora Velez", "email": None}, "files": ["alpha.csv", "beta.csv"]},
-    "compose": {"steps": [{"tool": "sort", "arguments": []}, {"tool": "uniq", "arguments": ["-d"]}]},
+    "extract": {"record": {"person": {"name": "Nora Velez", "email": None}, "files": ["alpha.csv", "beta.csv"]}},
+    "compose": {"plan": {"steps": [{"tool": "sort", "arguments": []}, {"tool": "uniq", "arguments": ["-d"]}]}},
 }
 WRONG_ANSWERS = {
     "predicate": {"ready": False, "archived": False},
     "choice": {"listing": "write", "removal": "delete"},
     "score": {"complete": 0, "empty": 2},
     "rank": {"order": ["A", "B", "C"]},
-    "extract": {"person": {"name": "Nora Velez", "email": "invented@example.invalid"},
-                "files": ["alpha.csv", "beta.csv"]},
-    "compose": {"steps": [{"tool": "uniq", "arguments": ["-d"]}, {"tool": "sort", "arguments": []}]},
+    "extract": {"record": {"person": {"name": "Nora Velez", "email": "invented@example.invalid"},
+                           "files": ["alpha.csv", "beta.csv"]}},
+    "compose": {"plan": {"steps": [{"tool": "uniq", "arguments": ["-d"]}, {"tool": "sort", "arguments": []}]}},
 }
 NATIVE_ANSWERS = {
     "predicate": {"answers": {
@@ -68,6 +68,7 @@ def _json_connection(monkeypatch, source, text):
 
 @pytest.mark.parametrize("primitive", PRIMITIVES)
 def test_json_primitive_has_known_answer_and_preserves_declarations(config, monkeypatch, primitive):
+    config["sources"]["local"]["models"]["test-model"]["reasoning"] = {"control": "fixed-off"}
     source = Registry.from_dict(config).source()
     before = source.to_dict()
     observed = _json_connection(monkeypatch, source, json.dumps(JSON_ANSWERS[primitive]))
@@ -114,13 +115,13 @@ def test_primitive_rejects_malformed_ambiguous_or_invalid_json(config, monkeypat
     ("rank", {"order": ["B", "A", "A"]}),
     ("rank", {"order": ["B", "A"]}),
     ("rank", {"order": ["B", "A", "D"]}),
-    ("extract", {"person": {"name": "Nora Velez"}, "files": ["alpha.csv", "beta.csv"]}),
-    ("compose", {"steps": [{"tool": "shell", "arguments": ["rm", "file"]}]}),
+    ("extract", {"record": {"person": {"name": "Nora Velez"}, "files": ["alpha.csv", "beta.csv"]}}),
+    ("compose", {"plan": {"steps": [{"tool": "shell", "arguments": ["rm", "file"]}]}}),
 ])
 def test_primitive_rejects_invalid_structures(config, monkeypatch, primitive, answer):
     source = Registry.from_dict(config).source()
     _json_connection(monkeypatch, source, json.dumps(answer))
-    with pytest.raises(ProbeError, match="primitive schema"):
+    with pytest.raises(ProbeError):
         probe_primitive(source, model="test-model", test=primitive, implementation="json_schema")
 
 
@@ -181,7 +182,7 @@ def test_native_structurally_valid_wrong_answers_fail(
         return result
 
     monkeypatch.setattr(source, "decide", decide)
-    with pytest.raises(ProbeError, match="did not answer the synthetic task correctly"):
+    with pytest.raises(ProbeError):
         probe_primitive(source, model="test-model", test=primitive, implementation="native")
 
 

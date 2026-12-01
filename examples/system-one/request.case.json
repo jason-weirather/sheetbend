@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "task": {
+    "schema_version": 1,
+    "state": {
+      "request": "List the names of files in the current directory without changing any files.",
+      "submission": {
+        "title": "Directory listing",
+        "summary": "List existing file names."
+      }
+    },
+    "questions": {
+      "read_only": {
+        "type": "predicate",
+        "instructions": "The request can be fulfilled without modifying any files.",
+        "criteria": {
+          "true": "Only existing data is inspected.",
+          "false": "Files must be created, changed, or removed."
+        }
+      },
+      "operation": {
+        "type": "choice",
+        "instructions": "Classify the requested operation.",
+        "criteria": {
+          "read": "Inspect existing data.",
+          "write": "Create or update files.",
+          "delete": "Remove files."
+        }
+      },
+      "completeness": {
+        "type": "score",
+        "instructions": "Score the presence of the submission title and summary.",
+        "criteria": [
+          "Neither title nor summary",
+          "Exactly one of title or summary",
+          "Both title and summary"
+        ]
+      }
+    }
+  },
+  "expected": {
+    "read_only": true,
+    "operation": "read",
+    "completeness": 2
+  },
+  "tolerances": {
+    "completeness": 0.25
+  }
+}

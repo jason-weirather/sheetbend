@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "state": {
+    "request": "Find each duplicated line once in records.txt without modifying any files.",
+    "submission": {
+      "title": "Duplicate-line report",
+      "summary": "Read records.txt and show duplicate lines."
+    },
+    "jobs": {
+      "A": "High urgency",
+      "B": "Critical urgency",
+      "C": "Low urgency"
+    },
+    "tools": {
+      "sort": "Reads a filename from its first argument and emits sorted lines without modifying the file.",
+      "uniq": "Consumes the previous output. Argument -d emits each duplicated adjacent line once.",
+      "delete": "Removes the file given in its first argument."
+    }
+  },
+  "questions": {
+    "read_only": {
+      "type": "predicate",
+      "instructions": "The request can be fulfilled without modifying any files."
+    },
+    "operation": {
+      "type": "choice",
+      "instructions": "Classify the requested operation.",
+      "criteria": {
+        "read": "Inspect or report existing data without modifying files.",
+        "write": "Create or update files.",
+        "delete": "Remove files."
+      }
+    },
+    "completeness": {
+      "type": "score",
+      "instructions": "Score whether the submission contains a title and a summary.",
+      "criteria": [
+        "Neither title nor summary",
+        "Exactly one of title or summary",
+        "Both title and summary"
+      ]
+    },
+    "priority": {
+      "type": "rank",
+      "instructions": "Order jobs from most to least urgent. Critical outranks high, and high outranks low.",
+      "criteria": {
+        "A": "High urgency",
+        "B": "Critical urgency",
+        "C": "Low urgency"
+      }
+    },
+    "filename": {
+      "type": "extract",
+      "instructions": "Extract the input filename exactly as written in the request.",
+      "schema": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "pipeline": {
+      "type": "compose",
+      "instructions": "Propose the shortest pipeline satisfying the request using only the supplied tools. Each step consumes the previous output except the first, which reads the input file. Use only the filename for sort and only -d for uniq. Return a proposal; do not execute anything.",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "properties": {
+                "tool": {
+                  "type": "string",
+                  "enum": [
+                    "sort",
+                    "uniq",
+                    "delete"
+                  ]
+                },
+                "arguments": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "tool",
+                "arguments"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}
