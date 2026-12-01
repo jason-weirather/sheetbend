@@ -216,3 +216,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local development credential files (prefer storage outside the repository).
+/secrets/
+/secrets.toml

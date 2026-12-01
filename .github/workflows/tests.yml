@@ -5,6 +5,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       SHEETBEND_REQUIRE_LLM_TESTS: "1"
+      SHEETBEND_REQUIRE_GATEWAY_TESTS: "1"
     strategy:
       matrix:
         python: ["3.13", "3.14"]
@@ -14,7 +15,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install -e '.[llm,dev]'
+      - run: python -m pip install -e '.[llm,gateway,dev]'
       - run: ruff check .
       - run: pytest
       - run: python -m pip wheel --no-deps --wheel-dir dist .
